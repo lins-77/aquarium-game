@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>我的水族馆</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: "Microsoft YaHei", sans-serif;
+      background: linear-gradient(180deg, #0a1628 0%, #1a3a5c 100%);
+      min-height: 100vh;
+      color: #eee;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+    h1 { font-size: 22px; margin-bottom: 8px; }
+    .top-bar {
+      display: flex;
+      gap: 16px;
+      flex-wrap: wrap;
+      justify-content: center;
+      margin-bottom: 12px;
+      font-size: 14px;
+    }
+    .top-bar span { color: #7ec8e3; }
+  </style>
+</head>
+<body>
+  <h1>我的水族馆</h1>
+  <div class="top-bar">
+    <span>金币：<strong id="coins">50</strong></span>
+    <span>小鱼：<strong id="fishCount">3</strong> 条</span>
+    <span>饱食度：<strong id="avgHunger">100</strong>%</span>
+  </div>
+  <canvas id="tank" width="640" height="400"></canvas>
+  <div style="margin-top:12px;display:flex;gap:10px;flex-wrap:wrap;justify-content:center;">
+    <button id="feedBtn" style="padding:10px 20px;background:#4a90d9;color:#fff;border:none;border-radius:4px;cursor:pointer;font-size:14px;">喂食 (免费)</button>
+    <button id="addFishBtn" style="padding:10px 20px;background:#2ecc71;color:#fff;border:none;border-radius:4px;cursor:pointer;font-size:14px;">买小鱼 (20金币)</button>
+    <button id="cleanBtn" style="padding:10px 20px;background:#9b59b6;color:#fff;border:none;border-radius:4px;cursor:pointer;font-size:14px;">清理鱼缸 (10金币)</button>
+  </div>
+  <p style="margin-top:12px;font-size:12px;color:#888;text-align:center;max-width:480px;">
+    点击鱼缸撒鱼食 · 小鱼会游过来吃 · 饱食度太低小鱼会变慢 · 定期清理保持水质
+  </p>
+
+  <script>
+    var canvas = document.getElementById("tank");
+    var ctx = canvas.getContext("2d");
+    var coinsEl = document.getElementById("coins");
+    var fishCountEl = document.getElementById("fishCount");
+    var avgHungerEl = document.getElementById("avgHunger");
+    var feedBtn = document.getElementById("feedBtn");
+    var addFishBtn = document.getElementById("addFishBtn");
+    var cleanBtn = document.getElementById("cleanBtn");
+
+    var coins = 50;
+    var waterQuality = 100; // 水质 0-100
+    var fishes = [];
+    var foods = [];
+    var bubbles = [];
+    var FISH_COST = 20;
+    var CLEAN_COST = 10;
+
+    // 鱼的颜色池
+    var FISH_COLORS = ["#ff6b6b", "#ffd93d", "#6bcb77", "#4d96ff", "#ff8fd4", "#c9b1ff", "#ffa94d"];
+
+    // 创建一条鱼
+    function createFish(x, y) {
+      var size = 12 + Math.random() * 10;
+      return {
+        x: x != null ? x : 80 + Math.random() * (canvas.width - 160),
+        y: y != null ? y : 80 + Math.random() * (canvas.height - 160),
+        vx: (Math.random() - 0.5) * 2,
+        vy: (Math.random() - 0.5) * 1.2,
+        size: size,
+        color: FISH_COLORS[Math.floor(Math.random() * FISH_COLORS.length)],
+        hunger: 80 + Math.random() * 20,
+        tailPhase: Math.random() * Math.PI * 2,
+        facing: Math.random() > 0.5 ? 1 : -1
+      };
+    }
+
+    // 初始三条鱼
+    function initFishes() {
+      fishes = [];
+      for (var i = 0; i < 3; i++) fishes.push(createFish());
+    }
+
+    // 创建气泡
+    function spawnBubble() {
+      if (Math.random() > 0.03) return;
+      bubbles.push({
+        x: Math.random() * canvas.width,
+        y: canvas.height + 10,
+        r: 2 + Math.random() * 4,
+        speed: 0.5 + Math.random() * 1.5
+      });
+    }
+
+    // 绘制单条鱼
+    function drawFish(f) {
+      var hungry = f.hunger < 30;
+      var speedMul = hungry ? 0.5 : (f.hunger < 60 ? 0.75 : 1);
+      var s = f.size;
+
+      ctx.save();
+      ctx.translate(f.x, f.y);
+      if (f.vx < 0) f.facing = -1;
+      else if (f.vx > 0) f.facing = 1;
+      ctx.scale(f.facing, 1);
+
+      // 尾巴摆动
+      f.tailPhase += 0.15 * speedMul;
+      var tailWag = Math.sin(f.tailPhase) * 4;
+
+      // 身体
+      ctx.fillStyle = f.color;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, s * 1.2, s * 0.7, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 尾巴
+      ctx.beginPath();
+      ctx.moveTo(-s * 1.1, 0);
+      ctx.lineTo(-s * 1.8 - tailWag, -s * 0.6);
+      ctx.lineTo(-s * 1.8 + tailWag, s * 0.6);
+      ctx.closePath();
+      ctx.fill();
+
+      // 鱼鳍
+      ctx.globalAlpha = 0.7;
+      ctx.beginPath();
+      ctx.moveTo(0, -s * 0.5);
+      ctx.lineTo(s * 0.3, -s * 1.1);
+      ctx.lineTo(s * 0.6, -s * 0.4);
+      ctx.closePath();
+      ctx.fill();
+      ctx.globalAlpha = 1;
+
+      // 眼睛
+      ctx.fillStyle = "#fff";
+      ctx.beginPath();
+      ctx.arc(s * 0.5, -s * 0.15, s * 0.22, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#222";
+      ctx.beginPath();
+      ctx.arc(s * 0.55, -s * 0.15, s * 0.1, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 饿的时候显示气泡问号
+      if (hungry) {
+        ctx.fillStyle = "#fff";
+        ctx.font = (s * 0.8) + "px sans-serif";
+        ctx.fillText("?", s * 0.8, -s * 1.2);
+      }
+
+      ctx.restore();
+    }
+
+    // 绘制鱼食
+    function drawFood(food) {
+      ctx.fillStyle = "#8B4513";
+      ctx.beginPath();
+      ctx.arc(food.x, food.y, 4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#D2691E";
+      ctx.beginPath();
+      ctx.arc(food.x - 1, food.y - 1, 2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 绘制背景与水草
+    function drawBackground() {
+      var grd = ctx.createLinearGradient(0, 0, 0, canvas.height);
+      grd.addColorStop(0, "#1a5f7a");
+      grd.addColorStop(0.6, "#0d3d56");
+      grd.addColorStop(1, "#062535");
+      ctx.fillStyle = grd;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      // 水质差时变浑浊
+      if (waterQuality < 70) {
+        ctx.fillStyle = "rgba(80,60,40," + ((70 - waterQuality) / 100) + ")";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+      }
+
+      // 沙底
+      ctx.fillStyle = "#c2a878";
+      ctx.fillRect(0, canvas.height - 30, canvas.width, 30);
+
+      // 水草
+      ctx.strokeStyle = "#2d6a4f";
+      ctx.lineWidth = 4;
+      for (var i = 0; i < 5; i++) {
+        var bx = 60 + i * 130;
+        ctx.beginPath();
+        ctx.moveTo(bx, canvas.height - 30);
+        ctx.quadraticCurveTo(bx - 15, canvas.height - 120, bx + 10, canvas.height - 180);
+        ctx.stroke();
+      }
+
+      // 气泡
+      ctx.fillStyle = "rgba(255,255,255,0.35)";
+      for (var b = 0; b < bubbles.length; b++) {
+        var bub = bubbles[b];
+        ctx.beginPath();
+        ctx.arc(bub.x, bub.y, bub.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // 找最近的鱼食
+    function nearestFood(f) {
+      var best = null;
+      var bestD = 99999;
+      for (var i = 0; i < foods.length; i++) {
+        var food = foods[i];
+        var dx = food.x - f.x;
+        var dy = food.y - f.y;
+        var d = Math.sqrt(dx * dx + dy * dy);
+        if (d < bestD) { bestD = d; best = food; }
+      }
+      return best;
+    }
+
+    // 更新鱼的状态
+    function updateFish() {
+      for (var i = 0; i < fishes.length; i++) {
+        var f = fishes[i];
+        f.hunger = Math.max(0, f.hunger - 0.02);
+        var speed = (f.hunger < 30 ? 0.6 : 1) * (waterQuality < 50 ? 0.7 : 1);
+
+        var target = nearestFood(f);
+        if (target) {
+          var dx = target.x - f.x;
+          var dy = target.y - f.y;
+          var dist = Math.sqrt(dx * dx + dy * dy) || 1;
+          f.vx += (dx / dist) * 0.15 * speed;
+          f.vy += (dy / dist) * 0.15 * speed;
+          if (dist < f.size + 8) {
+            f.hunger = Math.min(100, f.hunger + 25);
+            f.size = Math.min(28, f.size + 0.3);
+            foods.splice(foods.indexOf(target), 1);
+            coins += 2;
+          }
+        }
+
+        // 限制速度
+        var sp = Math.sqrt(f.vx * f.vx + f.vy * f.vy);
+        var maxSp = 2.5 * speed;
+        if (sp > maxSp) {
+          f.vx = (f.vx / sp) * maxSp;
+          f.vy = (f.vy / sp) * maxSp;
+        }
+
+        f.x += f.vx;
+        f.y += f.vy;
+
+        // 碰壁反弹
+        var pad = f.size * 2;
+        if (f.x < pad) { f.x = pad; f.vx = Math.abs(f.vx) * 0.8; }
+        if (f.x > canvas.width - pad) { f.x = canvas.width - pad; f.vx = -Math.abs(f.vx) * 0.8; }
+        if (f.y < pad + 20) { f.y = pad + 20; f.vy = Math.abs(f.vy) * 0.8; }
+        if (f.y > canvas.height - pad - 35) { f.y = canvas.height - pad - 35; f.vy = -Math.abs(f.vy) * 0.8; }
+
+        f.vx *= 0.98;
+        f.vy *= 0.98;
+      }
+    }
+
+    // 鱼食下落
+    function updateFood() {
+      for (var i = foods.length - 1; i >= 0; i--) {
+        foods[i].y += 0.8;
+        if (foods[i].y > canvas.height - 40) foods.splice(i, 1);
+      }
+    }
+
+    // 更新气泡
+    function updateBubbles() {
+      spawnBubble();
+      for (var i = bubbles.length - 1; i >= 0; i--) {
+        bubbles[i].y -= bubbles[i].speed;
+        if (bubbles[i].y < -10) bubbles.splice(i, 1);
+      }
+    }
+
+    // 水质随时间下降
+    function updateWater() {
+      waterQuality = Math.max(0, waterQuality - 0.008);
+    }
+
+    function updateUI() {
+      coinsEl.textContent = Math.floor(coins);
+      fishCountEl.textContent = fishes.length;
+      var sum = 0;
+      for (var i = 0; i < fishes.length; i++) sum += fishes[i].hunger;
+      avgHungerEl.textContent = fishes.length ? Math.floor(sum / fishes.length) : 0;
+    }
+
+    // 在点击位置撒鱼食
+    function dropFood(x, y) {
+      for (var i = 0; i < 5; i++) {
+        foods.push({
+          x: x + (Math.random() - 0.5) * 30,
+          y: y + (Math.random() - 0.5) * 10
+        });
+      }
+    }
+
+    canvas.addEventListener("click", function (e) {
+      var rect = canvas.getBoundingClientRect();
+      var x = (e.clientX - rect.left) * (canvas.width / rect.width);
+      var y = (e.clientY - rect.top) * (canvas.height / rect.height);
+      dropFood(x, y);
+    });
+
+    feedBtn.addEventListener("click", function () {
+      dropFood(canvas.width / 2, 60);
+      dropFood(canvas.width / 2 + 40, 80);
+    });
+
+    addFishBtn.addEventListener("click", function () {
+      if (coins < FISH_COST) {
+        alert("金币不足！多喂食可以赚金币哦~");
+        return;
+      }
+      if (fishes.length >= 12) {
+        alert("鱼缸太挤啦，先清理一下吧~");
+        return;
+      }
+      coins -= FISH_COST;
+      fishes.push(createFish());
+      updateUI();
+    });
+
+    cleanBtn.addEventListener("click", function () {
+      if (coins < CLEAN_COST) {
+        alert("金币不足！");
+        return;
+      }
+      coins -= CLEAN_COST;
+      waterQuality = 100;
+      updateUI();
+    });
+
+    // 主循环
+    function loop() {
+      updateWater();
+      updateFish();
+      updateFood();
+      updateBubbles();
+      drawBackground();
+      for (var i = 0; i < foods.length; i++) drawFood(foods[i]);
+      for (var j = 0; j < fishes.length; j++) drawFish(fishes[j]);
+      updateUI();
+      requestAnimationFrame(loop);
+    }
+
+    initFishes();
+    loop();
+  </script>
+</body>
+</html>
